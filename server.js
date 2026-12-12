@@ -8,7 +8,9 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const webpush = require('web-push');
 const { Brain, INTENTS } = require('./brain');
+const store = require('./store');
 
 const PORT = process.env.PORT || 3000;
 const DROID_KEY = process.env.DROID_KEY || 'change-me';       // 機体の合言葉（Renderの環境変数で変更する）
@@ -21,7 +23,7 @@ const server = http.createServer(app);
 const io = new Server(server);
 app.use(express.json({ limit: '100kb' }));
 
-const brain = new Brain({ tz: TZ });
+const brain = new Brain({ tz: TZ, store });
 
 // ---------------- 基地の状態 ----------------
 const state = {
@@ -47,6 +49,35 @@ const broadcastState = () => io.emit('state', publicState());
 
 function say(text, extra = {}) {
   io.emit('chat', Object.assign({ from: 'k7', text, t: Date.now() }, extra));
+}
+
+// ---------------- プッシュ通知 ----------------
+let pushSubs = [];          // 通知を受け取る端末の登録情報
+let vapidPublic = null;
+
+async function initPush() {
+  let keys = process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
+    ? { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY }
+    : await store.get('vapid');
+  if (!keys) { keys = webpush.generateVAPIDKeys(); await store.set('vapid', keys); } // 初回だけ鍵を作って保存
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:k7-base@example.com', keys.publicKey, keys.privateKey);
+  vapidPublic = keys.publicKey;
+  pushSubs = (await store.get('pushSubs')) || [];
+}
+
+async function sendPush(title, body, opts = {}) {
+  if (!pushSubs.length) return 0;
+  const payload = JSON.stringify({ title, body, tag: opts.tag || 'k7', urgent: !!opts.urgent });
+  let removed = false, sent = 0;
+  await Promise.all(pushSubs.map(async (sub) => {
+    try { await webpush.sendNotification(sub, payload, { TTL: 600, urgency: opts.urgent ? 'high' : 'normal' }); sent++; }
+    catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) { sub._dead = true; removed = true; } // 解除済みの端末
+      else console.error('push error:', e.statusCode || e.message);
+    }
+  }));
+  if (removed) { pushSubs = pushSubs.filter((x) => !x._dead); store.set('pushSubs', pushSubs); }
+  return sent;
 }
 
 // ---------------- 機体への命令・ミッション管理 ----------------
@@ -120,9 +151,13 @@ function handleTelemetry(data, source) {
     lastAlarm = now;
     io.emit('alarm', { t: now });
     say('【警報】駐輪中の機体に振動・移動を検知！ 直ちに確認してください。', { kind: 'alarm' });
+    sendPush('【警報】K-7', '駐輪中の機体に振動・移動を検知！ 直ちに確認してください。', { tag: 'alarm', urgent: true });
   }
   if (typeof data.battery === 'number') {
-    if (data.battery < 20 && !lowBatteryWarned) { lowBatteryWarned = true; say(`注意：機体の電池残量が${Math.round(data.battery)}%に低下しました。`, { kind: 'warn' }); }
+    if (data.battery < 20 && !lowBatteryWarned) { lowBatteryWarned = true;
+      say(`注意：機体の電池残量が${Math.round(data.battery)}%に低下しました。`, { kind: 'warn' });
+      sendPush('K-7', `機体の電池残量が${Math.round(data.battery)}%に低下しました。`, { tag: 'battery' });
+    }
     if (data.battery > 30) lowBatteryWarned = false;
   }
   broadcastState();
@@ -134,7 +169,7 @@ setInterval(() => {
   if (d.online && Date.now() - d.lastSeen > 20000) {
     d.online = false;
     say(state.guard ? '【警告】見張り中の機体とのリンクが途絶しました！' : '機体とのリンクが途絶しました。', { kind: state.guard ? 'alarm' : 'sys' });
-    if (state.guard) io.emit('alarm', { t: Date.now() });
+    if (state.guard) { io.emit('alarm', { t: Date.now() }); sendPush('【警告】K-7', '見張り中の機体とのリンクが途絶しました！', { tag: 'alarm', urgent: true }); }
     broadcastState();
   }
 }, 5000);
@@ -143,15 +178,20 @@ setInterval(() => {
 async function updateWeather() {
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}` +
-      `&current=temperature_2m,weather_code&hourly=precipitation_probability&daily=sunset&timezone=UTC&forecast_days=2`;
-    const r = await fetch(url);
-    const j = await r.json();
-    const nowIdx = j.hourly.time.findIndex((t) => new Date(t + 'Z') >= new Date(Date.now() - 3600e3));
-    const probs = j.hourly.precipitation_probability.slice(Math.max(nowIdx, 0), Math.max(nowIdx, 0) + 6);
-    const todayLocal = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
-    const sunsets = j.daily.sunset.map((s) => new Date(s + 'Z'));
-    const sunset = sunsets.find((s) => s.toLocaleDateString('en-CA', { timeZone: TZ }) === todayLocal) || sunsets[0];
-    weather = { temp: j.current.temperature_2m, code: j.current.weather_code, rainProb: Math.max(0, ...probs), sunset: sunset.toISOString(), at: Date.now() };
+      `&current=temperature_2m,weather_code&hourly=precipitation_probability` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset` +
+      `&timezone=${encodeURIComponent(TZ)}&forecast_days=3`;
+    const j = await (await fetch(url)).json();
+    const off = j.utc_offset_seconds * 1000;
+    const abs = (s) => Date.parse(s + 'Z') - off;            // 現地時刻の文字列 → 実際の時刻
+    let i0 = j.hourly.time.findIndex((t) => abs(t) >= Date.now() - 3600e3);
+    if (i0 < 0) i0 = 0;
+    const probs = j.hourly.precipitation_probability.slice(i0, i0 + 6);
+    const days = j.daily.time.map((date, i) => ({
+      date, code: j.daily.weather_code[i], max: j.daily.temperature_2m_max[i], min: j.daily.temperature_2m_min[i],
+      rain: j.daily.precipitation_probability_max[i] ?? 0, sunset: new Date(abs(j.daily.sunset[i])).toISOString(),
+    }));
+    weather = { temp: j.current.temperature_2m, code: j.current.weather_code, rainProb: Math.max(0, ...probs.filter((x) => x != null)), sunset: days[0].sunset, days, at: Date.now() };
     broadcastState();
   } catch (e) {
     console.error('weather error:', e.message);
@@ -163,6 +203,30 @@ setInterval(updateWeather, 15 * 60 * 1000);
 // ---------------- HTTP ----------------
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.get('/health', (req, res) => res.send('ok'));
+// PWA用ファイル（server.js などのソースは公開しないよう、1つずつ指定）
+for (const f of ['sw.js', 'manifest.json', 'icon-192.png', 'icon-512.png']) {
+  app.get('/' + f, (req, res) => res.sendFile(path.join(__dirname, f)));
+}
+
+// プッシュ通知の登録
+app.get('/api/push/key', (req, res) => res.json({ key: vapidPublic }));
+app.post('/api/push/subscribe', (req, res) => {
+  const sub = req.body;
+  if (!sub || !sub.endpoint || !sub.keys) return res.status(400).json({ error: 'bad subscription' });
+  pushSubs = pushSubs.filter((x) => x.endpoint !== sub.endpoint);
+  pushSubs.push(sub); pushSubs = pushSubs.slice(-20);
+  store.set('pushSubs', pushSubs);
+  res.json({ ok: true });
+});
+app.post('/api/push/unsubscribe', (req, res) => {
+  pushSubs = pushSubs.filter((x) => x.endpoint !== (req.body && req.body.endpoint));
+  store.set('pushSubs', pushSubs);
+  res.json({ ok: true });
+});
+app.post('/api/push/test', async (req, res) => {
+  const n = await sendPush('K-7 通信テスト', 'こちら管制ドロイドK-7。通知回線は正常です。', { tag: 'test' });
+  res.json({ ok: true, sent: n });
+});
 
 // 自転車ドロイド用API
 app.post('/api/droid/telemetry', (req, res) => {
@@ -211,4 +275,8 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => console.log(`K-7 base online on :${PORT}`));
+(async () => {
+  await brain.init();
+  await initPush();
+  server.listen(PORT, () => console.log(`K-7 base online on :${PORT}（保存先：${store.kind}）`));
+})();
