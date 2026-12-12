@@ -1,0 +1,13 @@
+{
+  "name": "K-7 管制室",
+  "short_name": "K-7",
+  "description": "自転車ドロイドの基地管制システム",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07090c",
+  "theme_color": "#07090c",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
