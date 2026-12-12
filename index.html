@@ -1,508 +1,497 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>セノビックブラザーズ - SENOBIC BROTHERS</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background-color: #1a1a2e;
-      color: #fff;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      overflow: hidden;
-    }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-7 管制室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07090c; --panel: #0d1116; --line: #1f2a33;
+    --amber: #ffb03a; --amber-dim: #8a5d1c; --holo: #5fd4ff; --holo-dim: #1d5d78;
+    --red: #ff4a3d; --green: #7dff9a; --text: #d7e2ea; --muted: #6b7c88;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: 'Share Tech Mono', ui-monospace, monospace; }
+  body { overflow: hidden; }
+  body::after { /* 走査線 */
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
+  }
+  .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 10px 18px;
+    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #11161c, #0a0d11);
+  }
+  .logo { font-family: Orbitron, sans-serif; font-weight: 700; letter-spacing: .25em; color: var(--amber); font-size: 15px; }
+  .logo small { color: var(--muted); letter-spacing: .15em; font-weight: 500; margin-left: 10px; font-size: 11px; }
+  .hdr-right { margin-left: auto; display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--muted); }
+  .pill { white-space: nowrap; border: 1px solid var(--line); padding: 3px 8px; border-radius: 2px; }
+  .pill.on { color: var(--green); border-color: #2c5a37; }
+  .pill.off { color: var(--red); border-color: #5a2c2c; }
+  .toggle { cursor: pointer; user-select: none; }
+  .toggle.active { color: var(--amber); border-color: var(--amber-dim); }
 
-    h1 {
-      margin-bottom: 10px;
-      color: #e94560;
-      text-shadow: 2px 2px 4px #000;
-      font-size: 28px;
-    }
+  main { display: grid; grid-template-columns: 300px 1fr 300px; min-height: 0; }
+  section { border-right: 1px solid var(--line); min-height: 0; display: flex; flex-direction: column; }
+  section:last-child { border-right: none; }
+  .ttl {
+    font-family: Orbitron, sans-serif; font-size: 10px; letter-spacing: .3em; color: var(--amber);
+    padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between;
+  }
+  .ttl span:last-child { color: var(--muted); }
 
-    #game-container {
-      position: relative;
-      border: 4px solid #0f3460;
-      box-shadow: 0 0 20px rgba(233, 69, 96, 0.4);
-      background-color: #000;
-    }
+  /* ホログラム */
+  #holoWrap { position: relative; flex: 1; min-height: 260px; }
+  #holo { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .holo-name { position: absolute; bottom: 14px; width: 100%; text-align: center; color: var(--holo); font-size: 11px; letter-spacing: .3em; opacity: .8; }
+  .quick { padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border-top: 1px solid var(--line); }
+  button {
+    font-family: inherit; font-size: 12px; color: var(--amber); background: #120e07; border: 1px solid var(--amber-dim);
+    padding: 9px 6px; cursor: pointer; letter-spacing: .05em; border-radius: 2px; transition: .15s;
+  }
+  button:hover { background: #241a0b; box-shadow: 0 0 12px rgba(255,176,58,.25); }
+  button.wide { grid-column: span 2; }
+  button.danger { color: var(--red); border-color: #6a2620; background: #160908; }
+  button.holo { color: var(--holo); border-color: var(--holo-dim); background: #071219; }
 
-    canvas {
-      display: block;
-      background: linear-gradient(to bottom, #16213e, #0f3460);
-    }
+  /* 通信ログ */
+  #log { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 82%; line-height: 1.6; font-size: 14px; white-space: pre-wrap; animation: fadein .25s; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+  .msg .who { font-size: 10px; letter-spacing: .25em; margin-bottom: 3px; color: var(--muted); }
+  .msg.k7 .body { color: var(--holo); border-left: 2px solid var(--holo-dim); padding: 4px 0 4px 10px; text-shadow: 0 0 8px rgba(95,212,255,.35); }
+  .msg.user { align-self: flex-end; text-align: right; }
+  .msg.user .body { color: var(--amber); border-right: 2px solid var(--amber-dim); padding: 4px 10px 4px 0; }
+  .msg.sys .body { color: var(--muted); border-left-color: var(--line); font-size: 12px; }
+  .msg.warn .body { color: var(--amber); border-left-color: var(--amber); }
+  .msg.alarm .body { color: var(--red); border-left-color: var(--red); text-shadow: 0 0 10px rgba(255,74,61,.5); }
+  .conf { font-size: 10px; color: var(--muted); margin-left: 6px; }
+  .cands { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-left: 12px; }
+  .cands button { font-size: 11px; padding: 5px 8px; }
+  .composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: #090c10; }
+  #input {
+    flex: 1; background: #05070a; color: var(--amber); border: 1px solid var(--line); padding: 11px 12px;
+    font-family: inherit; font-size: 14px; outline: none; border-radius: 2px;
+  }
+  #input:focus { border-color: var(--amber-dim); box-shadow: 0 0 10px rgba(255,176,58,.15) inset; }
 
-    .controls-info {
-      margin-top: 15px;
-      display: flex;
-      gap: 20px;
-      font-size: 13px;
-      background: rgba(15, 52, 96, 0.8);
-      padding: 10px 20px;
-      border-radius: 8px;
-    }
+  /* テレメトリ */
+  .tele { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .row b { color: var(--text); font-weight: normal; }
+  .bar { height: 8px; background: #11161b; border: 1px solid var(--line); margin-top: 4px; position: relative; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--amber-dim), var(--amber)); }
+  .big { font-family: Orbitron, sans-serif; font-size: 26px; color: var(--amber); letter-spacing: .05em; }
+  .big small { font-size: 11px; color: var(--muted); margin-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { border: 1px solid var(--line); padding: 8px 10px; background: #0a0e12; }
+  .card .k { font-size: 10px; letter-spacing: .2em; color: var(--muted); }
+  .card .v { font-size: 18px; color: var(--text); margin-top: 2px; }
+  .mission-on { color: var(--green) !important; }
+  .guard-on { color: var(--red) !important; }
+  #radar { width: 100%; height: 120px; display: block; border: 1px solid var(--line); background: #06090c; }
 
-    .player-controls {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
+  /* シミュレーター */
+  .sim { border-top: 1px solid var(--line); padding: 10px 14px 14px; font-size: 12px; }
+  .sim.hidden .simbody { display: none; }
+  .simbody { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .simbody label { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); }
+  input[type=range] { flex: 1; accent-color: var(--amber); }
+  .simbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #simLed { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #333; margin-left: 6px; vertical-align: middle; }
 
-    .player-controls span {
-      font-weight: bold;
-      color: #e94560;
-    }
-  </style>
+  /* 警報 */
+  #alarmFx { position: fixed; inset: 0; pointer-events: none; z-index: 40; box-shadow: inset 0 0 0 0 transparent; }
+  #alarmFx.on { animation: alarm .5s 8; }
+  @keyframes alarm { 50% { box-shadow: inset 0 0 120px 20px rgba(255,40,30,.55); } }
+
+  @media (max-width: 980px) {
+    body { overflow: auto; }
+    .app { height: auto; min-height: 100vh; }
+    main { grid-template-columns: 1fr; }
+    section { border-right: none; border-bottom: 1px solid var(--line); }
+    #log { min-height: 50vh; max-height: 60vh; }
+    .hdr-right .pill.hide-sm, .logo small { display: none; }
+    #holoWrap { min-height: 250px; }
+    .holo-name { bottom: 4px; }
+  }
+</style>
 </head>
 <body>
-
-  <h1>🔥 セノビックブラザーズ 🔥</h1>
-
-  <div id="game-container">
-    <canvas id="gameCanvas" width="800" height="450"></canvas>
-  </div>
-
-  <div class="controls-info">
-    <div class="player-controls">
-      <span>1P (左) 操作:</span>
-      <div>移動: [A]左 [D]右 / ジャンプ: [W]</div>
-      <div>攻撃: [F] パンチ / [G] キック</div>
+<div id="alarmFx"></div>
+<div class="app">
+  <header>
+    <div class="logo">K-7 OPERATIONS<small>基地管制システム</small></div>
+    <div class="hdr-right">
+      <span class="pill hide-sm" id="clock">--:--</span>
+      <span class="pill off" id="linkPill">LINK ×</span>
+      <span class="pill toggle" id="voiceBtn">VOICE OFF</span>
     </div>
-    <div class="player-controls">
-      <span>2P (右) 操作 (CPU可):</span>
-      <div>移動: [←]左 [→]右 / ジャンプ: [↑]</div>
-      <div>攻撃: [K] パンチ / [L] キック</div>
-    </div>
-  </div>
+  </header>
 
-  <script>
-    const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d');
+  <main>
+    <!-- 左：ホログラム -->
+    <section>
+      <div class="ttl"><span>HOLO-COMM</span><span id="holoState">STANDBY</span></div>
+      <div id="holoWrap"><canvas id="holo"></canvas><div class="holo-name">管制ドロイド K-7</div></div>
+      <div class="quick">
+        <button data-intent="briefing" class="wide">▶ 出発前ブリーフィング</button>
+        <button data-intent="mission_start" id="btnMission">出撃</button>
+        <button data-intent="report">走行報告</button>
+        <button data-intent="log">ミッションログ</button>
+        <button data-intent="history">過去の記録</button>
+      </div>
+    </section>
 
-    // ゲーム状態 (SELECTION, FIGHT, GAMEOVER)
-    let gameState = 'SELECTION';
+    <!-- 中央：通信ログ -->
+    <section>
+      <div class="ttl"><span>COMM CHANNEL</span><span>ENCRYPTED</span></div>
+      <div id="log"></div>
+      <form class="composer" id="form">
+        <input id="input" autocomplete="off" placeholder="K-7に送信…（例：ブリーフィング／出撃／見張って）">
+        <button type="submit">送信</button>
+      </form>
+    </section>
 
-    // キャラクター定義
-    const CHARACTERS = [
-      {
-        id: 'futsu',
-        name: 'フツオ (普通)',
-        color: '#3498db',
-        width: 40,
-        height: 80,
-        speed: 5,
-        jumpPower: 14,
-        maxHp: 100,
-        power: 10,
-        desc: 'バランス型の標準ファイター'
-      },
-      {
-        id: 'debu',
-        name: 'デブゴン (デブ)',
-        color: '#e74c3c',
-        width: 70,
-        height: 90,
-        speed: 3,
-        jumpPower: 11,
-        maxHp: 150,
-        power: 18,
-        desc: '高耐久・高火力だが足が遅い'
-      },
-      {
-        id: 'gari',
-        name: 'ガリノシン (ガリ)',
-        color: '#2ecc71',
-        width: 25,
-        height: 95,
-        speed: 8,
-        jumpPower: 17,
-        maxHp: 70,
-        power: 8,
-        desc: '超高速移動＆ハイジャンプ'
-      },
-      {
-        id: 'chibi_debu',
-        name: 'チビコロ (チビデブ)',
-        color: '#f1c40f',
-        width: 55,
-        height: 50,
-        speed: 4.5,
-        jumpPower: 13,
-        maxHp: 120,
-        power: 12,
-        desc: '背が低く当たり判定が小さい'
-      },
-      {
-        id: 'onna',
-        name: 'ヒメ (女)',
-        color: '#9b59b6',
-        width: 35,
-        height: 75,
-        speed: 6.5,
-        jumpPower: 15,
-        maxHp: 85,
-        power: 14,
-        desc: '攻撃力が高いスピードタイプ'
-      }
-    ];
+    <!-- 右：テレメトリ -->
+    <section>
+      <div class="ttl"><span>UNIT TELEMETRY</span><span id="srcLabel">—</span></div>
+      <div class="tele">
+        <div>
+          <div class="row"><span>機体電池</span><b id="batTxt">--%</b></div>
+          <div class="bar"><i id="batBar" style="width:0%"></i></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><div class="k">SPEED</div><div class="v" id="spd">--</div></div>
+          <div class="card"><div class="k">DYNAMO</div><div class="v" id="dyn">--</div></div>
+        </div>
+        <div class="card">
+          <div class="k">MISSION</div>
+          <div class="v" id="misState">待機中</div>
+          <div class="big" id="misDist">0.00<small>km</small></div>
+          <div class="row"><span>経過</span><b id="misTime">00:00</b></div>
+          <div class="row"><span>後方接近警告</span><b id="misRear">0</b></div>
+        </div>
+        <canvas id="radar"></canvas>
+        <div class="grid2">
+          <div class="card"><div class="k">WEATHER</div><div class="v" id="wx">--</div></div>
+          <div class="card"><div class="k">SUNSET</div><div class="v" id="sunset">--</div></div>
+        </div>
+        <div class="grid2">
+          <button id="guardBtn" class="danger">見張り ON</button>
+          <button data-intent="locate" class="holo">機体を光らせる</button>
+        </div>
+      </div>
 
-    let p1SelectIndex = 0;
-    let p2SelectIndex = 1;
-    let isCpuMode = true;
+      <div class="sim hidden" id="sim">
+        <span class="toggle pill" id="simToggle">機体シミュレーター：OFF</span><span id="simLed"></span>
+        <div class="simbody">
+          <label>速度 <input type="range" id="simSpeed" min="0" max="40" value="18"><b id="simSpeedV">18</b></label>
+          <label>電池 <input type="range" id="simBat" min="0" max="100" value="76"><b id="simBatV">76</b></label>
+          <label>発電 <input type="range" id="simDyn" min="0" max="30" value="12"><b id="simDynV">1.2W</b></label>
+          <div class="simbtns">
+            <button id="simRear">後方接近を発生</button>
+            <button id="simMotion" class="danger">振動を発生</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
 
-    // キー入力状況
-    const keys = {};
-    window.addEventListener('keydown', (e) => {
-      keys[e.key] = true;
-      handleMenuInput(e.key);
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+const $ = (id) => document.getElementById(id);
+let STATE = null;
+let speaking = 0;           // ホログラムの発話アニメ用
+let voiceOn = false;
+
+// ===================== 効果音 =====================
+let actx = null;
+function beep(type = 'msg') {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const seq = { msg: [880, 1320], send: [660], alarm: [520, 380, 520, 380], alert: [1200, 900] }[type] || [880];
+    seq.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type === 'alarm' ? 'sawtooth' : 'square';
+      o.frequency.value = f;
+      const t = actx.currentTime + i * (type === 'alarm' ? 0.22 : 0.07);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(type === 'alarm' ? 0.08 : 0.04, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (type === 'alarm' ? 0.2 : 0.06));
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.25);
     });
-    window.addEventListener('keyup', (e) => {
-      keys[e.key] = false;
+  } catch (_) {}
+}
+
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text.replace(/[・【】]/g, ' '));
+  u.lang = 'ja-JP'; u.pitch = 0.55; u.rate = 1.1;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+$('voiceBtn').onclick = () => {
+  voiceOn = !voiceOn;
+  $('voiceBtn').textContent = voiceOn ? 'VOICE ON' : 'VOICE OFF';
+  $('voiceBtn').classList.toggle('active', voiceOn);
+  if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
+};
+
+// ===================== 通信ログ =====================
+const logEl = $('log');
+function addMsg(m) {
+  const el = document.createElement('div');
+  const kind = m.from === 'user' ? 'user' : 'k7 ' + (m.kind || '');
+  el.className = 'msg ' + kind;
+  const time = new Date(m.t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+  const who = document.createElement('div'); who.className = 'who';
+  who.textContent = (m.from === 'user' ? 'YOU' : 'K-7') + ' · ' + time;
+  if (m.conf != null && m.conf < 1) { const c = document.createElement('span'); c.className = 'conf'; c.textContent = `確信度 ${Math.round(m.conf * 100)}%`; who.appendChild(c); }
+  const body = document.createElement('div'); body.className = 'body';
+  el.append(who, body);
+  logEl.appendChild(el);
+
+  if (m.from === 'user') { body.textContent = m.text; }
+  else { typeOut(body, m.text); }
+
+  if (m.unsure && m.candidates) {
+    const box = document.createElement('div'); box.className = 'cands';
+    m.candidates.forEach((c) => {
+      const b = document.createElement('button'); b.textContent = c.name;
+      b.onclick = () => { socket.emit('teach', { text: m.original, label: c.label }); box.remove(); };
+      box.appendChild(b);
     });
+    const no = document.createElement('button'); no.textContent = 'どれでもない'; no.className = 'danger';
+    no.onclick = () => box.remove();
+    box.appendChild(no);
+    el.appendChild(box);
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+}
 
-    // プレイヤーオブジェクト
-    class Fighter {
-      constructor(charConfig, x, isP1) {
-        this.config = charConfig;
-        this.x = x;
-        this.y = 250;
-        this.vx = 0;
-        this.vy = 0;
-        this.width = charConfig.width;
-        this.height = charConfig.height;
-        this.hp = charConfig.maxHp;
-        this.maxHp = charConfig.maxHp;
-        this.isP1 = isP1;
-        this.isGrounded = false;
-        this.facing = isP1 ? 'right' : 'left';
-        this.isAttacking = false;
-        this.attackTimer = 0;
-        this.attackBox = { x: 0, y: 0, width: 0, height: 0, damage: 0 };
-        this.hitStun = 0;
-      }
+function typeOut(el, text) {
+  let i = 0;
+  speaking = Math.max(speaking, text.length * 28 + 300);
+  const step = () => {
+    i += 2; el.textContent = text.slice(0, i);
+    logEl.scrollTop = logEl.scrollHeight;
+    if (i < text.length) setTimeout(step, 18);
+  };
+  step();
+}
 
-      update(opponent) {
-        if (this.hitStun > 0) {
-          this.hitStun--;
-          return;
-        }
+socket.on('chat', (m) => {
+  addMsg(m);
+  if (m.from !== 'user') {
+    beep(m.kind === 'alarm' ? 'alarm' : 'msg');
+    if (m.kind !== 'sys') speak(m.text);
+  }
+});
 
-        // 重力適用
-        this.vy += 0.8;
-        this.x += this.vx;
-        this.y += this.vy;
+$('form').onsubmit = (e) => {
+  e.preventDefault();
+  const v = $('input').value.trim(); if (!v) return;
+  socket.emit('chat', { text: v }); $('input').value = ''; beep('send');
+};
+document.querySelectorAll('[data-intent]').forEach((b) => b.onclick = () => { socket.emit('action', { intent: b.dataset.intent }); beep('send'); });
+$('guardBtn').onclick = () => socket.emit('action', { intent: STATE && STATE.guard ? 'guard_off' : 'guard_on' });
 
-        // 地面衝突
-        const groundY = 380 - this.height;
-        if (this.y >= groundY) {
-          this.y = groundY;
-          this.vy = 0;
-          this.isGrounded = true;
-        }
+// ===================== 状態表示 =====================
+const fmtT = (ms) => { const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); };
+const WX = { 0: '快晴', 1: '晴れ', 2: '晴/曇', 3: '曇り', 45: '霧', 48: '霧', 51: '霧雨', 53: '霧雨', 55: '霧雨', 61: '小雨', 63: '雨', 65: '強雨', 71: '小雪', 73: '雪', 75: '大雪', 80: 'にわか雨', 81: 'にわか雨', 82: '豪雨', 95: '雷雨', 96: '雷雨', 99: '雷雨' };
 
-        // 画面端処理
-        if (this.x < 0) this.x = 0;
-        if (this.x + this.width > canvas.width) this.x = canvas.width - this.width;
+socket.on('state', (s) => { STATE = s; render(); });
+function render() {
+  const s = STATE; if (!s) return;
+  const d = s.droid;
+  $('linkPill').textContent = d.online ? 'LINK ●' : 'LINK ×';
+  $('linkPill').className = 'pill ' + (d.online ? 'on' : 'off');
+  $('srcLabel').textContent = d.online ? (d.source === 'sim' ? 'SIMULATED' : 'LIVE UNIT') : 'NO SIGNAL';
+  $('batTxt').textContent = d.battery != null ? Math.round(d.battery) + '%' : '--%';
+  $('batBar').style.width = (d.battery || 0) + '%';
+  $('spd').textContent = d.online && d.speed != null ? d.speed.toFixed(1) + ' km/h' : '--';
+  $('dyn').textContent = d.online && d.dynamoW != null ? d.dynamoW.toFixed(1) + ' W' : '--';
+  const m = s.mission;
+  $('misState').textContent = m ? '出撃中' : '待機中';
+  $('misState').className = 'v ' + (m ? 'mission-on' : '');
+  $('misDist').innerHTML = (m ? m.distanceKm : 0).toFixed(2) + '<small>km</small>';
+  $('misRear').textContent = m ? m.rearAlerts : 0;
+  $('btnMission').textContent = m ? '帰還' : '出撃';
+  $('btnMission').dataset.intent = m ? 'mission_end' : 'mission_start';
+  $('guardBtn').textContent = s.guard ? '見張り 解除' : '見張り ON';
+  $('holoState').textContent = s.guard ? 'GUARD MODE' : m ? 'MISSION ACTIVE' : 'STANDBY';
+  $('holoState').className = s.guard ? 'guard-on' : m ? 'mission-on' : '';
+  if (s.weather) {
+    $('wx').textContent = (WX[s.weather.code] || '?') + ' ' + Math.round(s.weather.temp) + '℃';
+    $('sunset').textContent = new Date(s.weather.sunset).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+  }
+}
+setInterval(() => {
+  $('clock').textContent = new Date().toLocaleTimeString('ja-JP');
+  if (STATE && STATE.mission) $('misTime').textContent = fmtT(Date.now() - STATE.mission.startedAt);
+  else $('misTime').textContent = '00:00';
+}, 1000);
 
-        // 向き
-        if (opponent) {
-          this.facing = (this.x < opponent.x) ? 'right' : 'left';
-        }
+// ===================== 警報 =====================
+let rearBlips = [];
+socket.on('alert', () => { beep('alert'); rearBlips.push({ t: performance.now(), x: 0.3 + Math.random() * 0.4 }); });
+socket.on('alarm', () => { const f = $('alarmFx'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); beep('alarm'); });
 
-        // 攻撃タイマー
-        if (this.isAttacking) {
-          this.attackTimer--;
-          if (this.attackTimer <= 0) {
-            this.isAttacking = false;
-          }
-        }
-      }
+// ===================== ホログラム描画（オリジナルの管制ドロイド） =====================
+const hc = $('holo'), hx = hc.getContext('2d');
+let eyeX = 0, eyeTarget = 0, nextLook = 0, last = performance.now();
+function resizeHolo() { const r = hc.getBoundingClientRect(); hc.width = r.width * devicePixelRatio; hc.height = r.height * devicePixelRatio; }
+addEventListener('resize', () => { resizeHolo(); resizeRadar(); });
 
-      jump() {
-        if (this.isGrounded) {
-          this.vy = -this.config.jumpPower;
-          this.isGrounded = false;
-        }
-      }
+function drawHolo(now) {
+  const dt = now - last; last = now;
+  speaking = Math.max(0, speaking - dt);
+  const W = hc.width, H = hc.height, S = Math.min(W, H * 0.9) / 300;
+  hx.clearRect(0, 0, W, H);
+  const cx = W / 2, by = H * 0.86;
+  const flick = Math.random() < 0.03 ? 0.4 : 1;
+  const hover = Math.sin(now / 700) * 6 * S;
+  const cy = H * 0.42 + hover;
+  const alarm = STATE && STATE.guard;
+  const col = alarm ? '255,90,80' : '95,212,255';
 
-      attack(type, opponent) {
-        if (this.isAttacking || this.hitStun > 0) return;
+  // 投影台と光の円錐
+  const cone = hx.createLinearGradient(0, by, 0, cy - 60 * S);
+  cone.addColorStop(0, `rgba(${col},.22)`); cone.addColorStop(1, `rgba(${col},0)`);
+  hx.fillStyle = cone;
+  hx.beginPath(); hx.moveTo(cx - 30 * S, by); hx.lineTo(cx - 95 * S, cy - 70 * S); hx.lineTo(cx + 95 * S, cy - 70 * S); hx.lineTo(cx + 30 * S, by); hx.fill();
+  hx.strokeStyle = `rgba(${col},.8)`; hx.lineWidth = 2 * S;
+  hx.beginPath(); hx.ellipse(cx, by, 34 * S, 7 * S, 0, 0, Math.PI * 2); hx.stroke();
+  hx.beginPath(); hx.ellipse(cx, by, 20 * S, 4 * S, 0, 0, Math.PI * 2); hx.stroke();
 
-        this.isAttacking = true;
-        this.attackTimer = 15;
+  hx.save();
+  hx.globalAlpha = (0.82 + Math.sin(now / 90) * 0.06) * flick;
+  hx.shadowColor = `rgba(${col},.9)`; hx.shadowBlur = 14 * S;
+  hx.strokeStyle = `rgba(${col},1)`; hx.fillStyle = `rgba(${col},.08)`; hx.lineWidth = 2 * S;
+  // ずれノイズ
+  const glitch = Math.random() < 0.02 ? (Math.random() - 0.5) * 14 * S : 0;
+  hx.translate(glitch, 0);
 
-        const range = type === 'punch' ? 40 : 60;
-        const dmgMultiplier = type === 'punch' ? 1.0 : 1.3;
+  // アンテナ
+  hx.beginPath(); hx.moveTo(cx + 22 * S, cy - 66 * S); hx.lineTo(cx + 30 * S, cy - 105 * S); hx.stroke();
+  const blink = (Math.floor(now / 500) % 2 === 0) || speaking > 0;
+  hx.beginPath(); hx.arc(cx + 30 * S, cy - 108 * S, 4 * S, 0, Math.PI * 2); hx.fillStyle = blink ? `rgba(${alarm ? '255,90,80' : '255,176,58'},1)` : `rgba(${col},.2)`; hx.fill();
+  hx.fillStyle = `rgba(${col},.08)`;
+  hx.beginPath(); hx.moveTo(cx - 18 * S, cy - 68 * S); hx.lineTo(cx - 22 * S, cy - 86 * S); hx.stroke();
 
-        this.attackBox = {
-          x: this.facing === 'right' ? this.x + this.width : this.x - range,
-          y: this.y + 15,
-          width: range,
-          height: 30,
-          damage: Math.round(this.config.power * dmgMultiplier)
-        };
+  // 胴体（八角形ぎみの頭部）
+  hx.beginPath();
+  const pts = [[-50, -70], [50, -70], [72, -40], [72, 30], [50, 58], [-50, 58], [-72, 30], [-72, -40]];
+  pts.forEach(([x, y], i) => (i ? hx.lineTo : hx.moveTo).call(hx, cx + x * S, cy + y * S));
+  hx.closePath(); hx.fill(); hx.stroke();
+  // パネルライン
+  hx.globalAlpha *= 0.6;
+  hx.beginPath(); hx.moveTo(cx - 72 * S, cy - 40 * S + 0); hx.lineTo(cx + 72 * S, cy - 40 * S); hx.stroke();
+  hx.beginPath(); hx.moveTo(cx - 62 * S, cy + 40 * S); hx.lineTo(cx + 62 * S, cy + 40 * S); hx.stroke();
+  for (let i = -2; i <= 2; i++) { hx.beginPath(); hx.moveTo(cx + i * 14 * S, cy - 64 * S); hx.lineTo(cx + i * 14 * S, cy - 46 * S); hx.stroke(); }
+  hx.globalAlpha /= 0.6;
 
-        // 判定チェック
-        if (opponent && checkOverlap(this.attackBox, opponent)) {
-          opponent.takeDamage(this.attackBox.damage, this.facing);
-        }
-      }
+  // バイザー帯
+  hx.beginPath(); hx.rect(cx - 60 * S, cy - 28 * S, 120 * S, 40 * S); hx.stroke();
+  // 目（ゆっくり左右を見る）
+  if (now > nextLook) { eyeTarget = (Math.random() - 0.5) * 70; nextLook = now + 1500 + Math.random() * 2500; }
+  eyeX += (eyeTarget - eyeX) * 0.04;
+  const ex = cx + eyeX * S, ey = cy - 8 * S;
+  const pulse = speaking > 0 ? 1 + Math.sin(now / 60) * 0.2 : 1;
+  hx.beginPath(); hx.arc(ex, ey, 14 * S, 0, Math.PI * 2); hx.stroke();
+  hx.beginPath(); hx.arc(ex, ey, 7 * S * pulse, 0, Math.PI * 2);
+  hx.fillStyle = `rgba(${col},.95)`; hx.fill();
 
-      takeDamage(damage, attackDirection) {
-        this.hp = Math.max(0, this.hp - damage);
-        this.hitStun = 12;
-        this.vx = attackDirection === 'right' ? 8 : -8;
-        setTimeout(() => { this.vx = 0; }, 100);
-      }
+  // 発話インジケーター（声の波形）
+  hx.fillStyle = `rgba(${col},.85)`;
+  for (let i = 0; i < 9; i++) {
+    const h = speaking > 0 ? (3 + Math.abs(Math.sin(now / 70 + i * 1.7)) * 12) : 2;
+    hx.fillRect(cx + (i - 4) * 9 * S - 2 * S, cy + 26 * S - h * S / 2, 4 * S, h * S);
+  }
+  // 側面ポッド
+  hx.fillStyle = `rgba(${col},.08)`;
+  [[-1], [1]].forEach(([sd]) => {
+    hx.beginPath(); hx.rect(cx + sd * 72 * S + (sd < 0 ? -16 * S : 0), cy - 22 * S, 16 * S, 44 * S); hx.fill(); hx.stroke();
+  });
+  // 下部スラスター
+  hx.beginPath(); hx.moveTo(cx - 24 * S, cy + 58 * S); hx.lineTo(cx - 14 * S, cy + 74 * S); hx.lineTo(cx + 14 * S, cy + 74 * S); hx.lineTo(cx + 24 * S, cy + 58 * S); hx.stroke();
+  hx.restore();
 
-      draw() {
-        ctx.save();
+  // ホログラムの横縞
+  hx.fillStyle = 'rgba(7,9,12,.35)';
+  const off = (now / 30) % (4 * S);
+  for (let y = cy - 120 * S + off; y < cy + 90 * S; y += 4 * S) hx.fillRect(cx - 120 * S, y, 240 * S, 1.2 * S);
 
-        // 被弾中の赤フラッシュ
-        if (this.hitStun > 0) {
-          ctx.fillStyle = '#ffffff';
-        } else {
-          ctx.fillStyle = this.config.color;
-        }
+  drawRadar(now);
+  requestAnimationFrame(drawHolo);
+}
 
-        // 本体描画
-        ctx.fillRect(this.x, this.y, this.width, this.height);
+// ===================== 後方レーダー =====================
+const rc = $('radar'), rx = rc.getContext('2d');
+function resizeRadar() { const r = rc.getBoundingClientRect(); rc.width = r.width * devicePixelRatio; rc.height = r.height * devicePixelRatio; }
+function drawRadar(now) {
+  const W = rc.width, H = rc.height;
+  rx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H * 0.95, R = H * 0.9;
+  rx.strokeStyle = 'rgba(255,176,58,.25)'; rx.lineWidth = devicePixelRatio;
+  for (let i = 1; i <= 3; i++) { rx.beginPath(); rx.arc(cx, cy, R * i / 3, Math.PI * 1.15, Math.PI * 1.85); rx.stroke(); }
+  rx.beginPath(); rx.moveTo(cx, cy); rx.lineTo(cx, cy - R); rx.stroke();
+  const online = STATE && STATE.droid.online;
+  if (online) {
+    const a = Math.PI * 1.15 + ((now / 1500) % 1) * Math.PI * 0.7;
+    rx.strokeStyle = 'rgba(255,176,58,.7)';
+    rx.beginPath(); rx.moveTo(cx, cy); rx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); rx.stroke();
+  }
+  rearBlips = rearBlips.filter((b) => now - b.t < 4000);
+  rearBlips.forEach((b) => {
+    const k = (now - b.t) / 4000;
+    const bx = W * b.x, byy = cy - R * (0.9 - k * 0.7);
+    rx.fillStyle = `rgba(255,74,61,${1 - k})`;
+    rx.beginPath(); rx.arc(bx, byy, 5 * devicePixelRatio, 0, Math.PI * 2); rx.fill();
+  });
+  rx.fillStyle = 'rgba(107,124,136,.9)'; rx.font = `${10 * devicePixelRatio}px "Share Tech Mono"`;
+  rx.fillText(online ? 'REAR SCAN' : 'REAR SCAN — NO SIGNAL', 8 * devicePixelRatio, 14 * devicePixelRatio);
+}
 
-        // 目線
-        ctx.fillStyle = '#000';
-        const eyeX = this.facing === 'right' ? this.x + this.width - 10 : this.x + 5;
-        ctx.fillRect(eyeX, this.y + 10, 6, 6);
+// ===================== 機体シミュレーター =====================
+let simOn = false, simTimer = null, simEvents = [];
+let simLat = 35.68, simLon = 139.76;
+$('sim').classList.remove('hidden');
+$('simToggle').onclick = () => {
+  simOn = !simOn;
+  $('simToggle').textContent = '機体シミュレーター：' + (simOn ? 'ON' : 'OFF');
+  $('simToggle').classList.toggle('active', simOn);
+  clearInterval(simTimer);
+  if (simOn) { simTimer = setInterval(simSend, 2000); simSend(); }
+};
+['simSpeed', 'simBat', 'simDyn'].forEach((id) => $(id).oninput = () => {
+  $('simSpeedV').textContent = $('simSpeed').value;
+  $('simBatV').textContent = $('simBat').value;
+  $('simDynV').textContent = ($('simDyn').value / 10).toFixed(1) + 'W';
+});
+function simSend() {
+  socket.emit('sim:telemetry', {
+    speed: +$('simSpeed').value + (Math.random() - 0.5) * 2,
+    battery: +$('simBat').value,
+    dynamoW: +$('simDyn').value / 10,
+    events: simEvents.splice(0),
+  });
+}
+$('simRear').onclick = () => { if (!simOn) return alertSim(); simEvents.push('rear_alert'); simSend(); };
+$('simMotion').onclick = () => { if (!simOn) return alertSim(); simEvents.push('motion'); simSend(); };
+function alertSim() { $('simToggle').style.boxShadow = '0 0 12px var(--amber)'; setTimeout(() => $('simToggle').style.boxShadow = '', 600); }
+socket.on('sim:commands', (cmds) => {
+  if (!simOn) return;
+  cmds.forEach((c) => {
+    if (c.type === 'locate') { let n = 0; const led = $('simLed'); const iv = setInterval(() => { led.style.background = n % 2 ? '#333' : '#ffb03a'; led.style.boxShadow = n % 2 ? '' : '0 0 10px #ffb03a'; if (++n > 11) clearInterval(iv); }, 250); }
+  });
+});
 
-        // 攻撃描画
-        if (this.isAttacking) {
-          ctx.fillStyle = 'rgba(255, 230, 0, 0.7)';
-          ctx.fillRect(
-            this.attackBox.x,
-            this.attackBox.y,
-            this.attackBox.width,
-            this.attackBox.height
-          );
-        }
-
-        ctx.restore();
-      }
-    }
-
-    let p1, p2;
-
-    function handleMenuInput(key) {
-      if (gameState === 'SELECTION') {
-        // P1選択
-        if (key === 'a' || key === 'A') p1SelectIndex = (p1SelectIndex - 1 + CHARACTERS.length) % CHARACTERS.length;
-        if (key === 'd' || key === 'D') p1SelectIndex = (p1SelectIndex + 1) % CHARACTERS.length;
-
-        // P2選択
-        if (key === 'ArrowLeft') p2SelectIndex = (p2SelectIndex - 1 + CHARACTERS.length) % CHARACTERS.length;
-        if (key === 'ArrowRight') p2SelectIndex = (p2SelectIndex + 1) % CHARACTERS.length;
-
-        // モード切替
-        if (key === 'm' || key === 'M') isCpuMode = !isCpuMode;
-
-        // 決定 (Enter)
-        if (key === 'Enter') {
-          p1 = new Fighter(CHARACTERS[p1SelectIndex], 150, true);
-          p2 = new Fighter(CHARACTERS[p2SelectIndex], 600, false);
-          gameState = 'FIGHT';
-        }
-      } else if (gameState === 'GAMEOVER') {
-        if (key === 'Enter') {
-          gameState = 'SELECTION';
-        }
-      }
-    }
-
-    function checkOverlap(r1, r2) {
-      return !(r1.x + r1.width < r2.x ||
-               r1.x > r2.x + r2.width ||
-               r1.y + r1.height < r2.y ||
-               r1.y > r2.y + r2.height);
-    }
-
-    function updateCPU() {
-      if (!p2 || !isCpuMode || gameState !== 'FIGHT') return;
-
-      const dist = p1.x - p2.x;
-      const absDist = Math.abs(dist);
-
-      // 移動AI
-      if (absDist > 60) {
-        p2.vx = dist > 0 ? p2.config.speed * 0.7 : -p2.config.speed * 0.7;
-      } else {
-        p2.vx = 0;
-        // 攻撃判定
-        if (Math.random() < 0.05) {
-          p2.attack(Math.random() > 0.5 ? 'punch' : 'kick', p1);
-        }
-      }
-
-      // ランダムジャンプ
-      if (Math.random() < 0.01) {
-        p2.jump();
-      }
-    }
-
-    function processInput() {
-      if (gameState !== 'FIGHT') return;
-
-      // P1 移動
-      p1.vx = 0;
-      if (keys['a'] || keys['A']) p1.vx = -p1.config.speed;
-      if (keys['d'] || keys['D']) p1.vx = p1.config.speed;
-      if (keys['w'] || keys['W']) p1.jump();
-      if (keys['f'] || keys['F']) p1.attack('punch', p2);
-      if (keys['g'] || keys['G']) p1.attack('kick', p2);
-
-      // P2 移動（CPUでない場合のみ）
-      if (!isCpuMode) {
-        p2.vx = 0;
-        if (keys['ArrowLeft']) p2.vx = -p2.config.speed;
-        if (keys['ArrowRight']) p2.vx = p2.config.speed;
-        if (keys['ArrowUp']) p2.jump();
-        if (keys['k'] || keys['K']) p2.attack('punch', p1);
-        if (keys['l'] || keys['L']) p2.attack('kick', p1);
-      }
-    }
-
-    // ゲームループ
-    function gameLoop() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (gameState === 'SELECTION') {
-        drawSelectionScreen();
-      } else if (gameState === 'FIGHT') {
-        processInput();
-        updateCPU();
-
-        p1.update(p2);
-        p2.update(p1);
-
-        // 背景・ステージ
-        ctx.fillStyle = '#222';
-        ctx.fillRect(0, 380, canvas.width, 70);
-
-        p1.draw();
-        p2.draw();
-
-        drawUI();
-
-        if (p1.hp <= 0 || p2.hp <= 0) {
-          gameState = 'GAMEOVER';
-        }
-      } else if (gameState === 'GAMEOVER') {
-        drawUI();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 36px sans-serif';
-        ctx.textAlign = 'center';
-
-        let winnerText = 'DRAW!';
-        if (p1.hp > 0) winnerText = '1P WIN!';
-        if (p2.hp > 0) winnerText = isCpuMode ? 'CPU WIN!' : '2P WIN!';
-
-        ctx.fillText(winnerText, canvas.width / 2, 200);
-        ctx.font = '20px sans-serif';
-        ctx.fillText('Press [Enter] to Restart', canvas.width / 2, 260);
-      }
-
-      requestAnimationFrame(gameLoop);
-    }
-
-    function drawSelectionScreen() {
-      ctx.fillStyle = '#fff';
-      ctx.textAlign = 'center';
-      ctx.font = 'bold 24px sans-serif';
-      ctx.fillText('CHARACTER SELECT', canvas.width / 2, 50);
-
-      ctx.font = '16px sans-serif';
-      ctx.fillText(`モード: [M]キーで変更 (${isCpuMode ? '1P vs CPU' : '1P vs 2P'})`, canvas.width / 2, 80);
-
-      // P1 選択情報
-      const p1Char = CHARACTERS[p1SelectIndex];
-      ctx.fillStyle = '#3498db';
-      ctx.fillText('【 1P (A/Dキー) 】', 200, 130);
-      ctx.fillText(p1Char.name, 200, 160);
-      ctx.font = '14px sans-serif';
-      ctx.fillText(p1Char.desc, 200, 190);
-      ctx.fillText(`HP: ${p1Char.maxHp} / PWR: ${p1Char.power} / SPD: ${p1Char.speed}`, 200, 210);
-
-      // P2 選択情報
-      const p2Char = CHARACTERS[p2SelectIndex];
-      ctx.fillStyle = '#e74c3c';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(`【 ${isCpuMode ? 'CPU' : '2P'} (←/→キー) 】`, 600, 130);
-      ctx.fillText(p2Char.name, 600, 160);
-      ctx.font = '14px sans-serif';
-      ctx.fillText(p2Char.desc, 600, 190);
-      ctx.fillText(`HP: ${p2Char.maxHp} / PWR: ${p2Char.power} / SPD: ${p2Char.speed}`, 600, 210);
-
-      // キャラクラー一覧プレビュー
-      CHARACTERS.forEach((c, index) => {
-        const cx = 120 + index * 140;
-        const cy = 280;
-
-        ctx.fillStyle = c.color;
-        ctx.fillRect(cx - c.width / 2, cy + (90 - c.height), c.width, c.height);
-
-        // 枠表示
-        if (index === p1SelectIndex) {
-          ctx.strokeStyle = '#3498db';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(cx - 35, cy - 10, 70, 110);
-        }
-        if (index === p2SelectIndex) {
-          ctx.strokeStyle = '#e74c3c';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(cx - 40, cy - 15, 80, 120);
-        }
-      });
-
-      ctx.fillStyle = '#f1c40f';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText('Press [ENTER] to Fight!', canvas.width / 2, 420);
-    }
-
-    function drawUI() {
-      // 1P HPゲージ
-      ctx.fillStyle = '#333';
-      ctx.fillRect(20, 20, 300, 25);
-      const p1HpRatio = Math.max(0, p1.hp / p1.maxHp);
-      ctx.fillStyle = '#2ecc71';
-      ctx.fillRect(20, 20, 300 * p1HpRatio, 25);
-      ctx.strokeStyle = '#fff';
-      ctx.strokeRect(20, 20, 300, 25);
-
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 14px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`1P: ${p1.config.name}`, 20, 15);
-
-      // 2P HPゲージ
-      ctx.fillStyle = '#333';
-      ctx.fillRect(480, 20, 300, 25);
-      const p2HpRatio = Math.max(0, p2.hp / p2.maxHp);
-      ctx.fillStyle = '#2ecc71';
-      ctx.fillRect(480 + (300 * (1 - p2HpRatio)), 20, 300 * p2HpRatio, 25);
-      ctx.strokeStyle = '#fff';
-      ctx.strokeRect(480, 20, 300, 25);
-
-      ctx.textAlign = 'right';
-      ctx.fillText(`${isCpuMode ? 'CPU' : '2P'}: ${p2.config.name}`, 780, 15);
-    }
-
-    // ループ開始
-    gameLoop();
-  </script>
+resizeHolo(); resizeRadar(); requestAnimationFrame(drawHolo);
+</script>
 </body>
 </html>
