@@ -1,12 +1,16 @@
 {
-  "name": "senobic-brothers",
+  "name": "k7-base-droid",
   "version": "1.0.0",
-  "description": "2D Fighting Game - Senobic Brothers",
+  "description": "管制ドロイドK-7 ― 自転車ドロイドの基地サーバー",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "express": "^4.18.2"
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
   }
 }
