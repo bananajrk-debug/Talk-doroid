@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>K-7 管制室</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#07090c">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -107,6 +112,11 @@
   #alarmFx.on { animation: alarm .5s 8; }
   @keyframes alarm { 50% { box-shadow: inset 0 0 120px 20px rgba(255,40,30,.55); } }
 
+  #micBtn { width: 46px; font-size: 16px; padding: 0; }
+  #micBtn.rec { color: var(--red); border-color: var(--red); animation: rec 1s infinite; }
+  @keyframes rec { 50% { box-shadow: 0 0 16px rgba(255,74,61,.6); } }
+  #micBtn.hidden { display: none; }
+  #input.listening { border-color: var(--red); color: var(--text); }
   @media (max-width: 980px) {
     body { overflow: auto; }
     .app { height: auto; min-height: 100vh; }
@@ -114,6 +124,8 @@
     section { border-right: none; border-bottom: 1px solid var(--line); }
     #log { min-height: 50vh; max-height: 60vh; }
     .hdr-right .pill.hide-sm, .logo small { display: none; }
+    .hdr-right { gap: 6px; font-size: 11px; }
+    .logo { font-size: 12px; letter-spacing: .15em; }
     #holoWrap { min-height: 250px; }
     .holo-name { bottom: 4px; }
   }
@@ -127,6 +139,7 @@
     <div class="hdr-right">
       <span class="pill hide-sm" id="clock">--:--</span>
       <span class="pill off" id="linkPill">LINK ×</span>
+      <span class="pill toggle" id="notifyBtn">通知 OFF</span>
       <span class="pill toggle" id="voiceBtn">VOICE OFF</span>
     </div>
   </header>
@@ -151,6 +164,7 @@
       <div id="log"></div>
       <form class="composer" id="form">
         <input id="input" autocomplete="off" placeholder="K-7に送信…（例：ブリーフィング／出撃／見張って）">
+        <button type="button" id="micBtn" class="holo" title="音声入力">🎙</button>
         <button type="submit">送信</button>
       </form>
     </section>
@@ -490,6 +504,64 @@ socket.on('sim:commands', (cmds) => {
     if (c.type === 'locate') { let n = 0; const led = $('simLed'); const iv = setInterval(() => { led.style.background = n % 2 ? '#333' : '#ffb03a'; led.style.boxShadow = n % 2 ? '' : '0 0 10px #ffb03a'; if (++n > 11) clearInterval(iv); }, 250); }
   });
 });
+
+// ===================== プッシュ通知 =====================
+let swReg = null;
+const b64ToU8 = (b) => { const p = '='.repeat((4 - b.length % 4) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+function setNotifyUI(on, label) {
+  $('notifyBtn').textContent = label || (on ? '通知 ON' : '通知 OFF');
+  $('notifyBtn').classList.toggle('active', on);
+}
+async function initSW() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    setNotifyUI(false, /iPhone|iPad/.test(navigator.userAgent) ? '通知：ホーム画面に追加' : '通知 非対応');
+    return;
+  }
+  swReg = await navigator.serviceWorker.register('/sw.js');
+  const sub = await swReg.pushManager.getSubscription();
+  setNotifyUI(!!sub);
+}
+$('notifyBtn').onclick = async () => {
+  if (!swReg) { sysNote('この環境では通知が使えません。iPhoneはSafariの共有ボタン →「ホーム画面に追加」から開いてください。'); return; }
+  const cur = await swReg.pushManager.getSubscription();
+  if (cur) {
+    await fetch('/api/push/unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: cur.endpoint }) });
+    await cur.unsubscribe(); setNotifyUI(false); sysNote('この端末への通知を解除しました。'); return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { sysNote('通知が許可されませんでした。ブラウザの設定から許可してください。'); return; }
+  try {
+    const { key } = await (await fetch('/api/push/key')).json();
+    const sub = await swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+    await fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub) });
+    setNotifyUI(true);
+    sysNote('この端末を通知先に登録しました。テスト通知を送ります…');
+    await fetch('/api/push/test', { method: 'POST' });
+  } catch (e) { sysNote('通知の登録に失敗しました：' + e.message); }
+};
+function sysNote(text) { addMsg({ from: 'k7', kind: 'sys', text, t: Date.now() }); }
+initSW().catch((e) => console.warn(e));
+
+// ===================== 音声入力 =====================
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recOn = false;
+if (!SR) $('micBtn').classList.add('hidden');
+else {
+  rec = new SR(); rec.lang = 'ja-JP'; rec.interimResults = true; rec.continuous = false;
+  rec.onresult = (e) => {
+    let text = '', final = false;
+    for (const r of e.results) { text += r[0].transcript; if (r.isFinal) final = true; }
+    $('input').value = text;
+    if (final && text.trim()) { socket.emit('chat', { text: text.trim() }); $('input').value = ''; beep('send'); }
+  };
+  rec.onend = () => { recOn = false; $('micBtn').classList.remove('rec'); $('input').classList.remove('listening'); $('input').placeholder = 'K-7に送信…（例：ブリーフィング／出撃／見張って）'; };
+  rec.onerror = (e) => { if (e.error === 'not-allowed') sysNote('マイクが許可されていません。ブラウザの設定から許可してください。'); };
+  $('micBtn').onclick = () => {
+    if (recOn) { rec.stop(); return; }
+    if (window.speechSynthesis) speechSynthesis.cancel(); // K-7の声を拾わないように止める
+    try { rec.start(); recOn = true; $('micBtn').classList.add('rec'); $('input').classList.add('listening'); $('input').value = ''; $('input').placeholder = '受信中…話しかけてください'; beep('send'); } catch (_) {}
+  };
+}
 
 resizeHolo(); resizeRadar(); requestAnimationFrame(drawHolo);
 </script>
